@@ -17,7 +17,7 @@ python3 --version    # Should show 3.10+
 cd Mobile_console
 pip install -r requirements.txt
 ```
-This installs `aiohttp`, `websockets`, and `evdev` (the Linux virtual gamepad library).
+This installs `websockets` and `evdev` (the Linux virtual gamepad library).
 
 ### 3. Load the uinput Kernel Module
 The `uinput` module lets us create virtual input devices. It's built into every modern Linux kernel but may not be loaded by default:
@@ -26,8 +26,11 @@ The `uinput` module lets us create virtual input devices. It's built into every 
 # Load it now
 sudo modprobe uinput
 
-# Allow non-root access (so you don't need sudo to run the server)
-sudo chmod 666 /dev/uinput
+# Allow non-root access via a udev rule (never chmod 666: world-writable
+# /dev/uinput lets any local process inject keystrokes)
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/99-uinput.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+# then log out/in so group access applies
 ```
 
 **To make it permanent** (loads on every boot):
@@ -35,9 +38,8 @@ sudo chmod 666 /dev/uinput
 # Add to modules list
 echo "uinput" | sudo tee /etc/modules-load.d/uinput.conf
 
-# Add a udev rule for non-root access
-echo 'KERNEL=="uinput", MODE="0666"' | sudo tee /etc/udev/rules-d/99-uinput.rules
-sudo udevadm control --reload-rules
+# (the udev rule above already covers this; reload after changes)
+sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
 ### 4. Install ADB
@@ -131,12 +133,55 @@ python main.py
 
 ---
 
+## Phone as keyboard/scroll pad (+ optional NFS quickplay)
+
+One script starts the server in **keyboard mode** (phone buttons act as
+real keys — arrows, Space). Run it
+with **no arguments** to just connect the phone and use it as a general
+scroll/navigation pad for any app; pass a game exe to also launch it
+under Wine (NFS layout: ▲ accelerate, ▼ brake, ◀ ▶ steer). The saved
+full-controller layout is left untouched.
+
+```bash
+./scripts/play-nfs.sh                                  # connect phone only (general pad)
+./scripts/play-nfs.sh /path/to/NeedForSpeed.exe        # connect + launch game
+# or: NFS_EXE=/path/to/NeedForSpeed.exe WINEPREFIX=~/.wine-nfs ./scripts/play-nfs.sh
+```
+
+1. Plug the phone in via USB and enable USB debugging (lowest latency;
+   the script sets up the ADB tunnel via the server).
+   **No cable?** If no Android device is detected over USB, the script
+   automatically falls back to WiFi: it starts the server with
+   `MOBILECONSOLE_LAN=1` (binds all interfaces, allowlists the laptop's
+   LAN IPs) and prints a `http://<laptop-IP>:3000/?layout=general` URL — keep
+   the phone on the same WiFi network. Bluetooth is not used: browsers
+   can't reach this app over Bluetooth (it would need a native app or a
+   PAN network setup, which is less reliable than WiFi). Only run LAN
+   mode on a trusted private network — never expose ports 3000/3001 to
+   the internet. You can also run LAN mode manually:
+   `MOBILECONSOLE_LAN=1 python main.py` in `server/`.
+2. The script prints a 6-digit connect code. On the phone open Chrome at
+   the printed URL (`?layout=general` over USB or the LAN-IP URL over
+   WiFi; `?layout=nfs` in game mode), enter the code, tap **Tap to Start**.
+   From then on the phone is just a wireless keyboard pad: click into any
+   app/window first, then ▲▼ scroll or move, ◀▶ navigate,
+   Space acts as the spacebar. In game mode:
+   **▲** accelerate · **▼** brake · **◀ ▶** steer.
+3. Ctrl+C stops the server (and the game too, in game mode). In general
+   mode you can launch apps/games yourself from another terminal while
+   the pad stays connected.
+
+Prereqs: `wine` (game mode only), `adb` (USB), `pip install -r requirements.txt`, and writable
+`/dev/uinput` (the script loads the module and prints the udev-rule fix if access is missing).
+
+---
+
 ## Troubleshooting
 
 ### Linux
 | Problem | Solution |
 |---------|----------|
-| `PermissionError: /dev/uinput` | `sudo chmod 666 /dev/uinput` or run with `sudo` |
+| `PermissionError: /dev/uinput` | add the udev rule in step 3 above, or run with `sudo` |
 | `ModuleNotFoundError: evdev` | `pip install evdev` |
 | `FATAL: Module uinput not found` | Your kernel doesn't have uinput. Try: `sudo apt install linux-modules-extra-$(uname -r)` |
 | Controller not seen by Steam | Settings → Controller → General → Check "Xbox Configuration Support" |
@@ -156,3 +201,4 @@ python main.py
 | Buttons don't register | Check game supports Xbox controllers |
 | Phone screen turns off | Make sure Wake Lock is working (check browser console) |
 | High latency | Use USB, not WiFi. Close other apps on phone |
+| WiFi URL "unreachable" on same network | 1) Wrong IP — use the default-route/WiFi-interface IP printed by the script, not a VPN/bridge IP (script also lists alternatives). 2) Firewall — open ports: `sudo firewall-cmd --add-port=3000/tcp --add-port=3001/tcp` (script does this at runtime when firewalld is on) or `sudo ufw allow 3000/tcp` + `3001/tcp`. 3) AP/client isolation on the router/guest WiFi blocks phone↔laptop traffic (very common on college/office WiFi) — disable isolation, join the non-guest SSID, or use USB/phone hotspot. 4) VPN on laptop or phone reroutes LAN traffic — turn it off. 5) Script/server exited — the printed URL only works while the script is running |

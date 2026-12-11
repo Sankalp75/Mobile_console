@@ -28,8 +28,6 @@ Mobile_console/
 │   ├── main.py      # Entry point
 │   ├── config.py    # Constants and settings
 │   ├── gamepad*.py  # Virtual controller backends
-│   └── profile_validator.py  # Profile validation
-├── profiles/        # Controller layouts
 └── docs/            # Documentation
 ```
 
@@ -37,6 +35,7 @@ Mobile_console/
 
 Run tests with pytest:
 ```bash
+pip install -r requirements-dev.txt
 pytest tests/
 ```
 

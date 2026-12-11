@@ -11,8 +11,7 @@ const App = (() => {
         A: 0, B: 1, X: 2, Y: 3,
         LB: 4, RB: 5, BACK: 6, START: 7,
         L_THUMB: 8, R_THUMB: 9,
-        DPAD_UP: 10, DPAD_DOWN: 11, DPAD_LEFT: 12, DPAD_RIGHT: 13,
-        LT: 14, RT: 15, GUIDE: 16
+        DPAD_UP: 10, DPAD_DOWN: 11, DPAD_LEFT: 12, DPAD_RIGHT: 13
     };
 
     function init() {
@@ -137,6 +136,14 @@ const App = (() => {
 
         // Load saved layout
         Layout.loadLayout();
+
+        // ?layout=nfs|general — session-only presets (saved layout kept)
+        const layoutParam = new URLSearchParams(location.search).get('layout');
+        if (layoutParam === 'nfs') {
+            Layout.previewLayout(Layout.createNfsLayout());
+        } else if (layoutParam === 'general') {
+            Layout.previewLayout(Layout.createGeneralLayout());
+        }
 
         // Initialize sensors
         await Sensors.init();

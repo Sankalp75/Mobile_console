@@ -20,11 +20,10 @@ import threading
 import json
 import secrets
 import hmac
-import hashlib
 import time
-import fcntl
+import socket
 from pathlib import Path
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from functools import partial
 
 import websockets
@@ -32,8 +31,8 @@ import websockets
 from config import (
     PORT,
     WS_PORT,
-    HOST,
     BIND_ADDRESS,
+    LAN_MODE,
     ADB_COMMAND,
     ADB_PORT,
     ADB_WS_PORT,
@@ -51,7 +50,6 @@ from config import (
     MIN_AXIS_VALUE,
     MAX_AXIS_VALUE,
     MAX_CONNECT_ATTEMPTS,
-    MAX_BUTTONS_IN_PROFILE,
     CENTER_AXIS_VALUE,
     VALID_MSG_TYPES,
 )
@@ -144,12 +142,65 @@ def setup_adb():
         return False
 
 
-ALLOWED_ORIGINS = frozenset({
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    f"http://localhost:{PORT}",
-    f"http://127.0.0.1:{PORT}",
-})
+def _is_private_lan_ip(ip: str) -> bool:
+    """True for RFC1918 LAN addresses only (excludes loopback and the
+    100.64.0.0/10 CGNAT range used by VPNs incl. Tailscale)."""
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        a, b = int(parts[0]), int(parts[1])
+    except ValueError:
+        return False
+    return a == 10 or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168)
+
+
+def local_ipv4_addresses():
+    """This machine's private LAN IPv4s, default-route address first."""
+    addresses = set()
+    route_ip = None
+    try:
+        # UDP "connect" only picks the outbound route/interface; no traffic sent.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            route_ip = s.getsockname()[0]
+            addresses.add(route_ip)
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            addresses.add(info[4][0])
+    except OSError:
+        pass
+    lan = sorted(a for a in addresses if _is_private_lan_ip(a))
+    if route_ip in lan:
+        lan.remove(route_ip)
+        lan.insert(0, route_ip)
+    return lan
+
+
+def build_allowed_origins(ips=()):
+    """Localhost origins always; LAN IPs only in LAN mode (passed in)."""
+    origins = {
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        f"http://localhost:{PORT}",
+        f"http://127.0.0.1:{PORT}",
+    }
+    for ip in ips:
+        origins.add(f"http://{ip}:{PORT}")
+    return frozenset(origins)
+
+
+LAN_IPS = local_ipv4_addresses() if LAN_MODE else []
+# Bind only the primary LAN IP in LAN mode (never all interfaces), so the
+# server is not reachable via VPN/bridge interfaces.
+SERVER_BIND = LAN_IPS[0] if LAN_IPS else BIND_ADDRESS
+ALLOWED_ORIGINS = build_allowed_origins(LAN_IPS)
+# Extra CSP connect-src entries for LAN IPs, e.g. "ws://192.168.1.5:3001"
+LAN_WS_SOURCES = " ".join(
+    f"ws://{ip}:{WS_PORT} ws://{ip}:{PORT}" for ip in LAN_IPS
+)
 
 
 class PersistentRateLimiter:
@@ -203,8 +254,8 @@ class PersistentRateLimiter:
         if len(self._attempts[client_ip]) >= self.max_attempts:
             return False
 
-        self._attempts[client_ip].append(now)
-        self._save_state()
+        # Check-only: attempts are counted by record_failure(), so one
+        # failed verify counts exactly once (5 tries means 5 tries).
         return True
 
     def record_failure(self, client_ip: str) -> bool:
@@ -246,7 +297,10 @@ class QuietHTTPHandler(SimpleHTTPRequestHandler):
     ws_port = None
     connect_code = None
     _rate_limiter = PersistentRateLimiter()
-    _verified_clients = set()  # Track clients that have verified the connect code
+    # IP -> expiry (monotonic). Verified IPs expire so a later device that
+    # reuses the IP (DHCP) cannot skip the connect code forever.
+    _verified_clients = {}
+    VERIFIED_TTL_SECONDS = 600
 
     def log_message(self, format, *args):
         pass
@@ -264,7 +318,7 @@ class QuietHTTPHandler(SimpleHTTPRequestHandler):
             f"default-src 'self'; "
             f"script-src 'self'; "
             f"style-src 'self' 'unsafe-inline'; "
-            f"connect-src 'self' ws://localhost:{PORT} ws://127.0.0.1:{PORT} ws://localhost:{WS_PORT} ws://127.0.0.1:{WS_PORT}; "
+            f"connect-src 'self' ws://localhost:{PORT} ws://127.0.0.1:{PORT} ws://localhost:{WS_PORT} ws://127.0.0.1:{WS_PORT} {LAN_WS_SOURCES}; "
             f"img-src 'self' data:; "
             f"frame-ancestors 'none'")
         if QuietHTTPHandler.ws_port is not None:
@@ -311,7 +365,9 @@ class QuietHTTPHandler(SimpleHTTPRequestHandler):
 
             if _constant_time_compare(code, QuietHTTPHandler.connect_code):
                 QuietHTTPHandler._rate_limiter.clear(client_ip)
-                QuietHTTPHandler._verified_clients.add(client_ip)
+                QuietHTTPHandler._verified_clients[client_ip] = (
+                    time.monotonic() + QuietHTTPHandler.VERIFIED_TTL_SECONDS
+                )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -340,7 +396,7 @@ def start_http_server(port, ws_port, directory):
         secrets.choice("0123456789") for _ in range(6)
     )
     handler = partial(QuietHTTPHandler, directory=str(directory))
-    httpd = HTTPServer((BIND_ADDRESS, port), handler)
+    httpd = ThreadingHTTPServer((SERVER_BIND, port), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     return httpd
@@ -358,20 +414,42 @@ class WebSocketServer:
         self._gyro_timeout = 3.0  # seconds
         self._lock = threading.Lock()
 
+    async def gyro_watchdog(self):
+        """Center the right stick if the gyro owner goes silent (dead
+        battery, closed tab). The in-message check in _process_binary
+        only runs when traffic arrives, which may never happen again."""
+        while True:
+            await asyncio.sleep(1)
+            if (
+                self._gyro_owner is not None
+                and time.monotonic() - self._gyro_last_active > self._gyro_timeout
+            ):
+                self._gyro_owner = None
+                self.gamepad.set_right_stick(CENTER_AXIS_VALUE, CENTER_AXIS_VALUE)
+
     async def handler(self, websocket):
         origin = websocket.request.headers.get("Origin", "")
         if origin not in ALLOWED_ORIGINS:
             await websocket.close(1008, "Forbidden")
             return
 
-        # Enforce connect code verification
+        # Enforce connect code verification (with expiry)
         client_ip = websocket.remote_address[0]
-        if client_ip not in QuietHTTPHandler._verified_clients:
+        verified_until = QuietHTTPHandler._verified_clients.get(client_ip, 0.0)
+        if time.monotonic() >= verified_until:
+            QuietHTTPHandler._verified_clients.pop(client_ip, None)
             await websocket.close(1008, "Connect code not verified")
             return
 
+        # One controller at a time: a second phone/tab must not drive the
+        # same pad (its disconnect would also reset the first client's input).
         with self._lock:
-            self.connected_clients.add(websocket)
+            already_connected = bool(self.connected_clients)
+            if not already_connected:
+                self.connected_clients.add(websocket)
+        if already_connected:
+            await websocket.close(1008, "Another controller is already connected")
+            return
         client = websocket.remote_address
         print(f"📱 Phone connected! ({client[0]}:{client[1]})")
         print(f"   → {len(self.connected_clients)} client(s) active")
@@ -401,6 +479,21 @@ class WebSocketServer:
             Byte 2: value (pressed/released, or axis position)
             Byte 3: (stick only) second axis value
         """
+        if not data:
+            return
+
+        # Gyro on/off are 1-2 byte messages (client sends 2) — handle them
+        # before the 3-byte minimum below, or they would never take effect.
+        if data[0] == MSG_GYRO_ON:
+            self._gyro_owner = websocket
+            self._gyro_last_active = time.monotonic()
+            return
+        if data[0] == MSG_GYRO_OFF:
+            if self._gyro_owner is websocket:
+                self._gyro_owner = None
+                self.gamepad.set_right_stick(CENTER_AXIS_VALUE, CENTER_AXIS_VALUE)
+            return
+
         if len(data) < 3:
             return
 
@@ -450,15 +543,6 @@ class WebSocketServer:
             elif msg_id == 1 and self._gyro_owner is not websocket:
                 self.gamepad.set_right_stick(x_value, y_value)
 
-        elif msg_type == MSG_GYRO_ON:
-            self._gyro_owner = websocket
-            self._gyro_last_active = time.monotonic()
-
-        elif msg_type == MSG_GYRO_OFF:
-            if self._gyro_owner is websocket:
-                self._gyro_owner = None
-                self.gamepad.set_right_stick(CENTER_AXIS_VALUE, CENTER_AXIS_VALUE)
-
         elif msg_type == MSG_GYRO:
             if self._gyro_owner is not websocket:
                 return
@@ -476,20 +560,6 @@ class WebSocketServer:
             self._gyro_last_active = time.monotonic()
             self.gamepad.set_right_stick(x_value, y_value)
 
-    async def send_vibration(self, pattern: str):
-        """Send a vibration command to all connected phones."""
-        message = json.dumps({"type": "vibrate", "pattern": pattern})
-        disconnected = set()
-        with self._lock:
-            clients = list(self.connected_clients)
-        for ws in clients:
-            try:
-                await ws.send(message)
-            except Exception:
-                with self._lock:
-                    disconnected.add(ws)
-        with self._lock:
-            self.connected_clients -= disconnected
 
 
 # ─── MAIN ───────────────────────────────────────────────────────────
@@ -514,7 +584,7 @@ async def main():
     except Exception as e:
         print(f"❌ Failed to create virtual gamepad: {e}")
         if os_name == "Linux":
-            print("\n   Fix: sudo modprobe uinput && sudo chmod 666 /dev/uinput")
+            print("\n   Fix: add a udev rule for /dev/uinput (see docs/setup.md), or run with sudo")
             print("   Install: pip install evdev")
         sys.exit(1)
 
@@ -528,14 +598,19 @@ async def main():
     connect_code = QuietHTTPHandler.connect_code
     print(f"🌐 HTTP server running on port {PORT}")
     print(f"🔐 Connect Code: {connect_code}")
+    if LAN_MODE:
+        for ip in LAN_IPS:
+            print(f"📶 WiFi/LAN: http://{ip}:{PORT}/?layout=nfs (phone on same WiFi)")
+        print("⚠️  LAN mode is plain HTTP on your private network only — never expose ports 3000/3001 to the internet.")
     print()
 
     # Step 4: Start WebSocket server
     ws_server = WebSocketServer(gamepad)
+    asyncio.create_task(ws_server.gyro_watchdog())
 
     async with websockets.serve(
         ws_server.handler,
-        BIND_ADDRESS,
+        SERVER_BIND,
         WS_PORT,
         max_size=1024,  # We only send tiny binary messages
         ping_interval=20,  # Keep-alive pings every 20s

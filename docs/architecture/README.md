@@ -70,9 +70,7 @@ Mobile_console/
 │       ├── websocket.js  # Connection handling
 │       ├── layout.js     # Controller layout
 │       ├── sensors.js    # Gyro/accelerometer
-│       ├── joystick.js   # Virtual joysticks
-│       ├── haptics.js    # Vibration
-│       └── themes.js     # UI themes
+│       └── haptics.js    # Vibration
 ├── server/           # Python backend
 │   ├── main.py           # Entry point
 │   ├── config.py         # Configuration

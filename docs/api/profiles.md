@@ -99,12 +99,8 @@ Profiles define controller layouts. They're stored as JSON files in `profiles/`.
 
 ## Validation
 
-Load profiles safely:
-
-```python
-from profile_validator import load_and_validate_profile
-
-profile = load_and_validate_profile("profiles/custom.json")
-```
-
-Invalid profiles raise `ProfileValidationError`.
+Profiles are imported in the browser by the layout engine, which sanitizes
+every field (button count, positions, sizes, actions, labels) before use —
+malicious or corrupt profile JSON cannot inject markup or oversized layouts.
+There is no server-side profile store; the old `profiles/` folder and Python
+validator were removed when client-side import became the single path.

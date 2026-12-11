@@ -14,6 +14,7 @@ Both backends expose the same interface:
   .close()
 """
 
+import os
 import sys
 import platform
 
@@ -23,8 +24,20 @@ def create_gamepad():
     Create the right virtual gamepad for this OS.
     Returns a VirtualGamepad instance.
     Raises RuntimeError if the OS is unsupported or dependencies are missing.
+
+    Backend override: MOBILECONSOLE_BACKEND=keyboard (Linux only) creates a
+    virtual keyboard (arrow keys) instead of an Xbox pad — see
+    gamepad_keyboard.py. Anything else (default) uses the Xbox pad.
     """
     os_name = platform.system().lower()
+
+    if os.environ.get("MOBILECONSOLE_BACKEND", "").lower() == "keyboard":
+        if os_name != "linux":
+            raise RuntimeError(
+                "MOBILECONSOLE_BACKEND=keyboard is Linux-only (uinput).\n"
+                "Unset it to use the virtual Xbox pad on this OS."
+            )
+        return _create_keyboard()
 
     if os_name == "linux":
         return _create_linux_gamepad()
@@ -35,6 +48,35 @@ def create_gamepad():
             f"Unsupported OS: {platform.system()}\n"
             "Mobile Console supports Linux and Windows."
         )
+
+
+def _create_keyboard():
+    """Create a Linux virtual keyboard using evdev/uinput."""
+    try:
+        from gamepad_keyboard import VirtualKeyboard
+    except ImportError as e:
+        print("❌ Missing dependency: python-evdev")
+        print()
+        print("   Install it with:")
+        print("   pip install evdev")
+        print()
+        print("   Also make sure uinput is loaded:")
+        print("   sudo modprobe uinput")
+        raise RuntimeError(f"Keyboard dependency missing: {e}") from e
+
+    try:
+        return VirtualKeyboard()
+    except PermissionError as e:
+        print(f"❌ {e}")
+        raise
+    except Exception as e:
+        print(f"❌ Failed to create virtual keyboard: {e}")
+        print()
+        print("   Troubleshooting:")
+        print("   1. Load uinput:    sudo modprobe uinput")
+        print("   2. Fix permissions: add a udev rule for /dev/uinput (see docs/setup.md)")
+        print("   3. Or run with:    sudo python main.py")
+        raise
 
 
 def _create_linux_gamepad():
@@ -61,7 +103,7 @@ def _create_linux_gamepad():
         print()
         print("   Troubleshooting:")
         print("   1. Load uinput:    sudo modprobe uinput")
-        print("   2. Fix permissions: sudo chmod 666 /dev/uinput")
+        print("   2. Fix permissions: add a udev rule for /dev/uinput (see docs/setup.md)")
         print("   3. Or run with:    sudo python main.py")
         raise
 

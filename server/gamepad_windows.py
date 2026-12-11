@@ -5,7 +5,7 @@ The game sees this as a real, physical controller.
 """
 
 import vgamepad as vg
-from config import BUTTON_MAP, BTN_PRESSED, LOG_INPUTS
+from config import BUTTON_MAP, BTN_PRESSED, LOG_INPUTS, axis_to_int16
 
 
 class VirtualGamepad:
@@ -88,9 +88,8 @@ class VirtualGamepad:
             x: 0-255 (128 = center)
             y: 0-255 (128 = center)
         """
-        # Convert 0-255 range to vgamepad's -32768 to 32767 range
-        vg_x = int((x / 255.0) * 65535 - 32768)
-        vg_y = int((y / 255.0) * 65535 - 32768)
+        vg_x = axis_to_int16(x)
+        vg_y = axis_to_int16(y)
         self.pad.left_joystick(x_value=vg_x, y_value=vg_y)
         self.pad.update()
 
@@ -102,8 +101,8 @@ class VirtualGamepad:
             x: 0-255 (128 = center)
             y: 0-255 (128 = center)
         """
-        vg_x = int((x / 255.0) * 65535 - 32768)
-        vg_y = int((y / 255.0) * 65535 - 32768)
+        vg_x = axis_to_int16(x)
+        vg_y = axis_to_int16(y)
         self.pad.right_joystick(x_value=vg_x, y_value=vg_y)
         self.pad.update()
 

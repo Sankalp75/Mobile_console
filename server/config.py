@@ -3,13 +3,17 @@ Mobile Console — Configuration
 All constants and settings live here. One place to change everything.
 """
 
+import os
+
 # ─── SERVER ──────────────────────────────────────────────────────────
 PORT = 3000  # HTTP server — serves the controller UI
-WS_PORT = PORT + 1  # WebSocket server — real-time input (8081)
-HOST = "0.0.0.0"  # Listen on all network interfaces
-BIND_ADDRESS = (
-    "127.0.0.1"  # Default bind address for security (use 0.0.0.0 for network access)
-)
+WS_PORT = PORT + 1  # WebSocket server — real-time input (port 3001)
+# LAN (WiFi) mode: MOBILECONSOLE_LAN=1 binds the machine's primary LAN IP
+# (chosen in main.py) so a phone on the same WiFi can connect directly.
+# Default stays localhost-only (USB). LAN mode is plain HTTP — trusted
+# private networks only, never expose to the internet.
+LAN_MODE = os.environ.get("MOBILECONSOLE_LAN", "").lower() in ("1", "true", "yes")
+BIND_ADDRESS = "127.0.0.1"
 CLIENT_DIR = "client"  # Folder with HTML/CSS/JS files served to phone
 
 # ─── ADB ─────────────────────────────────────────────────────────────
@@ -62,8 +66,10 @@ BTN_RELEASED = 0
 CONNECT_CODE_LENGTH = 6  # 6-digit code
 MAX_CONNECT_ATTEMPTS = 5  # Max failed attempts before rate limiting
 
-# Profile limits
-MAX_BUTTONS_IN_PROFILE = 50  # Limit buttons to prevent memory exhaustion
-
 # ─── LOGGING ─────────────────────────────────────────────────────────
 LOG_INPUTS = False  # Set True to print every button press (debug)
+
+
+def axis_to_int16(value: int) -> int:
+    """Protocol axis 0-255 (128 = center) -> virtual pad -32768..32767."""
+    return int((value / 255.0) * 65535 - 32768)

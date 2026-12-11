@@ -10,7 +10,7 @@ How it works:
 
 Prerequisites:
   - sudo modprobe uinput          (load the kernel module)
-  - sudo chmod 666 /dev/uinput    (let non-root create devices)
+  - a udev rule granting your user/group access (see docs/setup.md)
   OR run the server with sudo
   OR add a udev rule (see docs/setup.md)
 """
@@ -20,7 +20,7 @@ import logging
 import evdev
 from evdev import UInput, ecodes, AbsInfo
 
-from config import BUTTON_MAP, BTN_PRESSED, LOG_INPUTS
+from config import BUTTON_MAP, BTN_PRESSED, LOG_INPUTS, axis_to_int16
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,6 @@ class VirtualGamepad:
                 ecodes.BTN_START,  # Start
                 ecodes.BTN_THUMBL,  # L Stick Click
                 ecodes.BTN_THUMBR,  # R Stick Click
-                ecodes.BTN_MODE,  # Guide/Home button
             ],
             # Absolute axes (sticks + triggers + d-pad)
             ecodes.EV_ABS: [
@@ -107,16 +106,6 @@ class VirtualGamepad:
                         value=0, min=-32768, max=32767, fuzz=16, flat=128, resolution=0
                     ),
                 ),
-                # Left Trigger (0 to 255)
-                (
-                    ecodes.ABS_Z,
-                    AbsInfo(value=0, min=0, max=255, fuzz=0, flat=0, resolution=0),
-                ),
-                # Right Trigger (0 to 255)
-                (
-                    ecodes.ABS_RZ,
-                    AbsInfo(value=0, min=0, max=255, fuzz=0, flat=0, resolution=0),
-                ),
                 # D-Pad X: -1 (left), 0 (center), 1 (right)
                 (
                     ecodes.ABS_HAT0X,
@@ -141,13 +130,12 @@ class VirtualGamepad:
         except PermissionError:
             raise PermissionError(
                 "Cannot access /dev/uinput. Fix with one of:\n"
-                "  1. sudo modprobe uinput && sudo chmod 666 /dev/uinput\n"
-                "  2. Run this server with sudo\n"
-                "  3. Add a udev rule (see docs/setup.md)"
+                "  1. Add a udev rule granting your user/group access (see docs/setup.md)\n"
+                "  2. Run this server with sudo"
             )
 
-        # Track D-pad state for proper release handling
-        self._dpad_state = {"ABS_HAT0X": 0, "ABS_HAT0Y": 0}
+        # Pressed directions per hat axis (-1/1), for correct release recompute
+        self._dpad_pressed = {"ABS_HAT0X": set(), "ABS_HAT0Y": set()}
         self._dpad_axes = {"ABS_HAT0X": ecodes.ABS_HAT0X, "ABS_HAT0Y": ecodes.ABS_HAT0Y}
 
         print("🎮 Virtual controller created! (Linux/uinput)")
@@ -169,9 +157,9 @@ class VirtualGamepad:
             axis_code = (
                 ecodes.ABS_HAT0X if axis_name == "ABS_HAT0X" else ecodes.ABS_HAT0Y
             )
+            self._dpad_pressed[axis_name].add(value)
             self.device.write(ecodes.EV_ABS, axis_code, value)
             self.device.syn()
-            self._dpad_state[axis_name] = value
         else:
             evdev_btn = self._EVDEV_BUTTONS.get(button_name)
             if evdev_btn is None:
@@ -194,14 +182,17 @@ class VirtualGamepad:
             return
 
         if button_name in self._DPAD_MAP:
-            axis_name, _ = self._DPAD_MAP[button_name]
+            axis_name, value = self._DPAD_MAP[button_name]
             axis_code = (
                 ecodes.ABS_HAT0X if axis_name == "ABS_HAT0X" else ecodes.ABS_HAT0Y
             )
-            # Only reset to 0 if this direction was the last one pressed
-            self.device.write(ecodes.EV_ABS, axis_code, 0)
+            self._dpad_pressed[axis_name].discard(value)
+            still_pressed = self._dpad_pressed[axis_name]
+            # Keep the other direction if it's still held; else center.
+            self.device.write(
+                ecodes.EV_ABS, axis_code, next(iter(still_pressed)) if still_pressed else 0
+            )
             self.device.syn()
-            self._dpad_state[axis_name] = 0
         else:
             evdev_btn = self._EVDEV_BUTTONS.get(button_name)
             if evdev_btn is None:
@@ -221,9 +212,8 @@ class VirtualGamepad:
         Move the left analog stick.
         Args: x, y: 0-255 (128 = center)
         """
-        # Convert 0-255 → -32768 to 32767
-        vg_x = int((x / 255.0) * 65535 - 32768)
-        vg_y = int((y / 255.0) * 65535 - 32768)
+        vg_x = axis_to_int16(x)
+        vg_y = axis_to_int16(y)
         self.device.write(ecodes.EV_ABS, ecodes.ABS_X, vg_x)
         self.device.write(ecodes.EV_ABS, ecodes.ABS_Y, vg_y)
         self.device.syn()
@@ -233,20 +223,10 @@ class VirtualGamepad:
         Move the right analog stick.
         Args: x, y: 0-255 (128 = center)
         """
-        vg_x = int((x / 255.0) * 65535 - 32768)
-        vg_y = int((y / 255.0) * 65535 - 32768)
+        vg_x = axis_to_int16(x)
+        vg_y = axis_to_int16(y)
         self.device.write(ecodes.EV_ABS, ecodes.ABS_RX, vg_x)
         self.device.write(ecodes.EV_ABS, ecodes.ABS_RY, vg_y)
-        self.device.syn()
-
-    def set_left_trigger(self, value: int):
-        """Set left trigger pressure. value: 0-255."""
-        self.device.write(ecodes.EV_ABS, ecodes.ABS_Z, max(0, min(255, value)))
-        self.device.syn()
-
-    def set_right_trigger(self, value: int):
-        """Set right trigger pressure. value: 0-255."""
-        self.device.write(ecodes.EV_ABS, ecodes.ABS_RZ, max(0, min(255, value)))
         self.device.syn()
 
     def reset(self):
@@ -257,12 +237,9 @@ class VirtualGamepad:
         for axis in [ecodes.ABS_X, ecodes.ABS_Y, ecodes.ABS_RX, ecodes.ABS_RY]:
             self.device.write(ecodes.EV_ABS, axis, 0)
 
-        self.device.write(ecodes.EV_ABS, ecodes.ABS_Z, 0)
-        self.device.write(ecodes.EV_ABS, ecodes.ABS_RZ, 0)
-
-        for axis_name in self._dpad_state:
+        for axis_name in self._dpad_pressed:
             self.device.write(ecodes.EV_ABS, self._dpad_axes[axis_name], 0)
-            self._dpad_state[axis_name] = 0
+            self._dpad_pressed[axis_name].clear()
 
         self.device.syn()
 

@@ -16,11 +16,6 @@ from config import (
     MAX_AXIS_VALUE,
     CENTER_AXIS_VALUE,
 )
-from profile_validator import (
-    validate_profile,
-    validate_button,
-    ProfileValidationError,
-)
 
 
 class TestConfig:
@@ -43,97 +38,6 @@ class TestConfig:
         assert MIN_AXIS_VALUE < CENTER_AXIS_VALUE < MAX_AXIS_VALUE
 
 
-class TestProfileValidator:
-    """Test profile validation."""
-
-    def test_valid_profile(self):
-        profile = {
-            "name": "Test Profile",
-            "buttons": [
-                {
-                    "id": "btn_a",
-                    "type": "tap",
-                    "mapping": 0,
-                    "x": 50,
-                    "y": 50,
-                    "size": 56,
-                }
-            ],
-        }
-        validate_profile(profile)
-
-    def test_missing_name(self):
-        profile = {"buttons": []}
-        with pytest.raises(ProfileValidationError, match="Missing required fields"):
-            validate_profile(profile)
-
-    def test_missing_buttons(self):
-        profile = {"name": "Test"}
-        with pytest.raises(ProfileValidationError, match="Missing required fields"):
-            validate_profile(profile)
-
-    def test_invalid_button_mapping(self):
-        profile = {
-            "name": "Test",
-            "buttons": [
-                {
-                    "id": "btn_a",
-                    "type": "tap",
-                    "mapping": 999,
-                    "x": 50,
-                    "y": 50,
-                    "size": 56,
-                }
-            ],
-        }
-        with pytest.raises(ProfileValidationError, match="mapping must be 0-13"):
-            validate_profile(profile)
-
-    def test_button_out_of_bounds_position(self):
-        errors = validate_button(
-            {"id": "test", "type": "tap", "mapping": 0, "x": 150, "y": 50, "size": 50},
-            0,
-        )
-        assert len(errors) > 0
-        assert "out of range" in errors[0]
-
-    def test_button_size_too_small(self):
-        errors = validate_button(
-            {"id": "test", "type": "tap", "mapping": 0, "x": 50, "y": 50, "size": 5},
-            0,
-        )
-        assert len(errors) > 0
-
-    def test_invalid_button_type(self):
-        errors = validate_button(
-            {
-                "id": "test",
-                "type": "invalid",
-                "mapping": 0,
-                "x": 50,
-                "y": 50,
-                "size": 50,
-            },
-            0,
-        )
-        assert len(errors) > 0
-
-    def test_valid_gyro_config(self):
-        profile = {
-            "name": "Test",
-            "buttons": [],
-            "gyro": {"enabled": True, "sensitivity": 1.5, "axes": "both"},
-        }
-        validate_profile(profile)
-
-    def test_invalid_gyro_sensitivity(self):
-        profile = {
-            "name": "Test",
-            "buttons": [],
-            "gyro": {"sensitivity": 20},
-        }
-        with pytest.raises(ProfileValidationError, match="sensitivity"):
-            validate_profile(profile)
 
 
 class TestBinaryProtocol:

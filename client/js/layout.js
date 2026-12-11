@@ -13,23 +13,15 @@ const Layout = (() => {
         Y: { id: 'Y', name: 'Y Button', category: 'Face' },
         LB: { id: 'LB', name: 'Left Bumper', category: 'Shoulder' },
         RB: { id: 'RB', name: 'Right Bumper', category: 'Shoulder' },
-        LT: { id: 'LT', name: 'Left Trigger', category: 'Trigger' },
-        RT: { id: 'RT', name: 'Right Trigger', category: 'Trigger' },
         L_THUMB: { id: 'L_THUMB', name: 'L Stick Click', category: 'Stick' },
         R_THUMB: { id: 'R_THUMB', name: 'R Stick Click', category: 'Stick' },
         START: { id: 'START', name: 'Start', category: 'Meta' },
         BACK: { id: 'BACK', name: 'Back', category: 'Meta' },
-        GUIDE: { id: 'GUIDE', name: 'Guide', category: 'Meta' },
         // D-Pad
         DPAD_UP: { id: 'DPAD_UP', name: 'D-Pad Up', category: 'DPad' },
         DPAD_DOWN: { id: 'DPAD_DOWN', name: 'D-Pad Down', category: 'DPad' },
         DPAD_LEFT: { id: 'DPAD_LEFT', name: 'D-Pad Left', category: 'DPad' },
         DPAD_RIGHT: { id: 'DPAD_RIGHT', name: 'D-Pad Right', category: 'DPad' },
-        // Sensors
-        GYRO_TOGGLE: { id: 'GYRO_TOGGLE', name: 'Gyro Toggle', category: 'Sensor' },
-        // Hardware
-        VOL_UP: { id: 'VOL_UP', name: 'Volume Up', category: 'Hardware' },
-        VOL_DOWN: { id: 'VOL_DOWN', name: 'Volume Down', category: 'Hardware' },
     };
 
     const DEFAULT_LAYOUT = {
@@ -104,6 +96,64 @@ const Layout = (() => {
                 responseCurve: 'linear'
             }
         };
+    }
+
+    // Minimal driving layout for keyboard-style games (e.g. NFS under Wine):
+    // big on-screen steer/pedal buttons only — no sticks, no gyro.
+    // Buttons map to arrow keys via the server's keyboard backend.
+    // Open with ?layout=nfs to use it without overwriting the saved layout.
+    function createNfsLayout() {
+        return {
+            version: 2,
+            buttons: [
+                { id: 'nfs-left', type: 'button', action: 'DPAD_LEFT', x: 5, y: 60, w: 88, h: 88, label: '◀', style: 'circle', bg: '#3b82f6' },
+                { id: 'nfs-right', type: 'button', action: 'DPAD_RIGHT', x: 20, y: 60, w: 88, h: 88, label: '▶', style: 'circle', bg: '#3b82f6' },
+                { id: 'nfs-brake', type: 'button', action: 'DPAD_DOWN', x: 66, y: 66, w: 78, h: 78, label: '▼', style: 'circle', bg: '#ef4444' },
+                { id: 'nfs-accel', type: 'button', action: 'DPAD_UP', x: 82, y: 46, w: 98, h: 98, label: '▲', style: 'circle', bg: '#22c55e' },
+                { id: 'nfs-back', type: 'button', action: 'BACK', x: 44, y: 10, w: 52, h: 36, label: 'ESC', style: 'rect' },
+                { id: 'nfs-start', type: 'button', action: 'START', x: 52, y: 10, w: 56, h: 36, label: 'OK', style: 'rect' },
+            ],
+            styles: {
+                buttonBg: 'rgba(255,255,255,0.1)',
+                buttonBorder: 'rgba(255,255,255,0.15)',
+                buttonActive: 'rgba(99,102,241,0.5)',
+                buttonText: '#fff',
+                joystickBg: 'rgba(255,255,255,0.05)',
+                joystickBorder: 'rgba(255,255,255,0.1)',
+                joystickActive: 'rgba(99,102,241,0.3)',
+                background: 'rgba(0,0,0,0.8)'
+            },
+            settings: {
+                gyroEnabled: false,
+                gyroSensitivity: 1.0,
+                gyroSmoothing: 4,
+                hapticFeedback: true,
+                deadZone: 0.08,
+                responseCurve: 'linear'
+            }
+        };
+    }
+
+    // General-purpose pad for desktop use (scrolling, navigation, any app):
+    // big arrow cluster + Space.
+    // Actions map to keyboard keys via the server's keyboard backend.
+    // Open with ?layout=general; does not overwrite the saved layout.
+    function createGeneralLayout() {
+        const layout = createNfsLayout();
+        layout.buttons = [
+            { id: 'gen-left', type: 'button', action: 'DPAD_LEFT', x: 5, y: 60, w: 88, h: 88, label: '◀', style: 'circle', bg: '#3b82f6' },
+            { id: 'gen-right', type: 'button', action: 'DPAD_RIGHT', x: 20, y: 60, w: 88, h: 88, label: '▶', style: 'circle', bg: '#3b82f6' },
+            { id: 'gen-down', type: 'button', action: 'DPAD_DOWN', x: 66, y: 66, w: 78, h: 78, label: '▼', style: 'circle', bg: '#ef4444' },
+            { id: 'gen-up', type: 'button', action: 'DPAD_UP', x: 82, y: 46, w: 98, h: 98, label: '▲', style: 'circle', bg: '#22c55e' },
+            { id: 'gen-space', type: 'button', action: 'A', x: 40, y: 78, w: 84, h: 44, label: 'Space', style: 'rect' },
+        ];
+        return layout;
+    }
+
+    // Show a layout for this session only — does not overwrite the saved one.
+    function previewLayout(layout) {
+        currentLayout = layout;
+        applyLayout();
     }
 
     function saveLayout() {
@@ -483,6 +533,7 @@ const Layout = (() => {
 
     return {
         init, loadLayout, saveLayout, getLayout, setLayout, resetLayout,
+        createNfsLayout, createGeneralLayout, previewLayout,
         addButton, removeButton, updateButton, updateStyle, updateSetting,
         getActions, getActionsByCategory, getSettings, getStyles,
         onSetAction, onLayoutChangeCallback,

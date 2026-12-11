@@ -28,7 +28,6 @@ And yet, when you want to play a game on your PC, you go buy a piece of plastic.
 - **Fully customizable layout** — place buttons anywhere, resize them, remap them
 - **Gyroscope aiming** — tilt your phone to aim, just like a Steam Deck
 - **Haptic feedback** — vibration motor fires on every press
-- **Hardware volume buttons** — use as physical shoulder triggers
 - **Multiple themes** — Xbox, Neon, Retro, Stealth
 - **Profile system** — save/share/load layouts per game
 - **Self-hosted & offline** — no cloud, no accounts, no telemetry
@@ -59,7 +58,7 @@ Your finger → 📱 Phone (browser UI) → USB/ADB → 🖥️ PC Server → �
 ```bash
 # Load the virtual gamepad kernel module
 sudo modprobe uinput
-sudo chmod 666 /dev/uinput
+# grant your user access via udev rule (see docs/setup.md) — never chmod 666 /dev/uinput
 
 # Install dependencies
 pip install -r requirements.txt
@@ -102,19 +101,15 @@ Mobile_console/
 │       ├── app.js           # App logic & state
 │       ├── websocket.js     # WebSocket connection
 │       ├── layout.js        # Dynamic controller layout
-│       ├── joystick.js      # Virtual joysticks
 │       ├── sensors.js       # Gyroscope & accelerometer
-│       ├── haptics.js       # Vibration feedback
-│       └── themes.js        # UI theme system
+│       └── haptics.js       # Vibration feedback
 ├── server/                  # Python backend
 │   ├── main.py              # Entry point — HTTP + WebSocket server
 │   ├── config.py            # All configuration constants
 │   ├── gamepad.py           # Gamepad factory (platform dispatch)
 │   ├── gamepad_linux.py     # Linux uinput backend
 │   ├── gamepad_windows.py   # Windows ViGEmBus backend
-│   └── profile_validator.py # Profile JSON validation
-├── profiles/                # Controller layout presets
-│   └── default_xbox.json    # Default Xbox 360 layout
+│   └── gamepad_keyboard.py  # Linux virtual keyboard backend
 ├── tests/                   # Unit tests
 │   ├── test_core.py         # Core logic tests
 │   └── test_security.py     # Security tests
@@ -145,13 +140,13 @@ Latency-critical path is 3 bytes per message — no JSON overhead, no negotiatio
 ## Testing
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pytest tests/ -v
 ```
 
 ## Security
 
-Mobile Console binds to localhost only. A 6-digit connect code prevents unauthorized access, with constant-time comparison and rate limiting (5 attempts). See [SECURITY.md](SECURITY.md) for full details.
+Mobile Console binds to localhost by default (USB); LAN/WiFi mode (`MOBILECONSOLE_LAN=1`) binds the primary LAN IP on trusted private networks only. A 6-digit connect code prevents unauthorized access, with constant-time comparison and rate limiting (5 attempts). See [SECURITY.md](SECURITY.md) for full details.
 
 ## Contributing
 
