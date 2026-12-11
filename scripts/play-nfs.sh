@@ -36,7 +36,18 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FORCE_WIFI=0
-if [[ "${1:-}" == "--wifi" ]]; then FORCE_WIFI=1; shift; fi
+QUIET=0
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --wifi)  FORCE_WIFI=1 ;;
+        --quiet) QUIET=1 ;;
+        *) break ;;
+    esac
+    shift
+done
+# --quiet: suppress startup/info chatter (errors still go to stderr);
+# the phone block below collapses to a single connect line.
+say() { if [[ "${QUIET}" == "0" ]]; then echo "$@"; fi; }
 EXE="${1:-${NFS_EXE:-}}"
 if [[ $# -ge 1 ]]; then shift; fi
 GAME_ARGS=("$@")
@@ -75,7 +86,7 @@ LAN_MODE=0
 LAN_IP=""
 ALT_URLS=""
 if [[ "${FORCE_WIFI}" != "1" ]] && command -v adb >/dev/null && adb devices 2>/dev/null | awk '$2 == "device" { found=1 } END { exit !found }'; then
-    echo "✅ Android device detected over USB"
+    say "✅ Android device detected over USB"
 else
     # No USB tunnel (or --wifi forced) → WiFi fallback.
     # Prefer the default-route source IP (the real WiFi/Ethernet interface);
@@ -93,9 +104,9 @@ else
     if [[ -n "$LAN_IP" ]]; then
         LAN_MODE=1
         PHONE_URL="http://${LAN_IP}:3000/?layout=${LAYOUT}"
-        echo "⚠️  No Android device over USB — falling back to WiFi (LAN mode)."
-        echo "   Keep the phone on the same WiFi network as this laptop."
-        echo "   (For USB instead: plug in, enable USB debugging, tap 'Allow', re-run.)"
+        say "⚠️  No Android device over USB — falling back to WiFi (LAN mode)."
+        say "   Keep the phone on the same WiFi network as this laptop."
+        say "   (For USB instead: plug in, enable USB debugging, tap 'Allow', re-run.)"
     else
         echo "⚠️  No Android device over USB and no LAN IP found — WiFi fallback" >&2
         echo "   unavailable. Connect the laptop to WiFi/Ethernet or plug in USB." >&2
@@ -126,7 +137,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # --- Start the server in keyboard mode ---
-echo "🚀 Starting Mobile Console server (keyboard mode)..."
+say "🚀 Starting Mobile Console server (keyboard mode)..."
 (cd "${REPO_ROOT}/server" && MOBILECONSOLE_BACKEND=keyboard MOBILECONSOLE_LAN="${LAN_MODE}" exec python3 -u main.py) \
     >"${SERVER_LOG}" 2>&1 &
 SERVER_PID=$!
@@ -149,7 +160,7 @@ done
 # Self-check: can this laptop reach its own server via the LAN IP?
 if [[ "${LAN_MODE}" == "1" ]]; then
     if python3 -c "import urllib.request,sys; urllib.request.urlopen('http://${LAN_IP}:3000/api/config', timeout=3)" 2>/dev/null; then
-        echo "✅ Self-check: server reachable at http://${LAN_IP}:3000"
+        say "✅ Self-check: server reachable at http://${LAN_IP}:3000"
     else
         echo "⚠️  Self-check FAILED: http://${LAN_IP}:3000 not reachable even locally." >&2
         echo "   Server log tail:" >&2; tail -5 "${SERVER_LOG}" >&2
@@ -168,6 +179,9 @@ else
     GAME_LINE="🖥️  General mode: no game launched — use the phone as a keyboard/scroll pad for anything. Ctrl+C to stop."
 fi
 
+if [[ "${QUIET}" == "1" ]]; then
+    echo "📱 ${PHONE_URL} code ${CODE}" >&2
+else
 cat <<EOF
 
 📱 On your phone (${MODE_LINE}):
@@ -182,6 +196,7 @@ ${ALT_URLS:+     If unreachable, try these other IPs:${ALT_URLS}}
 ${GAME_LINE}
    Server log: ${SERVER_LOG} · Ctrl+C stops the server${GAME_MODE:+$( [[ "${GAME_MODE}" == "1" ]] && echo " and game")}
 EOF
+fi
 
 if [[ "${GAME_MODE}" == "1" ]]; then
     # --- Launch the game under Wine ---
@@ -193,12 +208,12 @@ if [[ "${GAME_MODE}" == "1" ]]; then
     GAME_PID=$!
 
     wait "${GAME_PID}" || GAME_STATUS=$?
-    echo "🏁 Game exited (status ${GAME_STATUS:-0}). Stopping server..."
+    say "🏁 Game exited (status ${GAME_STATUS:-0}). Stopping server..."
     exit "${GAME_STATUS:-0}"
 fi
 
 # --- General mode: keep serving until Ctrl+C (cleanup trap handles it) ---
-echo "✅ Phone pad ready — connect now, then use it for scrolling, navigation, or launch any app/game yourself."
+say "✅ Phone pad ready — connect now, then use it for scrolling, navigation, or launch any app/game yourself."
 SERVER_STATUS=0
 wait "${SERVER_PID}" || SERVER_STATUS=$?
 exit "${SERVER_STATUS}"
