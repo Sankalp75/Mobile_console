@@ -75,7 +75,7 @@ BANNER = """
 def setup_adb():
     """
     Set up the USB tunnel using ADB reverse port forwarding.
-    After this, localhost:3000 on the phone reaches the PC.
+    After this, localhost:8888 on the phone reaches the PC.
     """
     print("Setting up USB tunnel...")
 
@@ -182,8 +182,8 @@ def local_ipv4_addresses():
 def build_allowed_origins(ips=()):
     """Localhost origins always; LAN IPs only in LAN mode (passed in)."""
     origins = {
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
+        "http://localhost:8888",
+        "http://127.0.0.1:8888",
         f"http://localhost:{PORT}",
         f"http://127.0.0.1:{PORT}",
     }
@@ -197,7 +197,7 @@ LAN_IPS = local_ipv4_addresses() if LAN_MODE else []
 # server is not reachable via VPN/bridge interfaces.
 SERVER_BIND = LAN_IPS[0] if LAN_IPS else BIND_ADDRESS
 ALLOWED_ORIGINS = build_allowed_origins(LAN_IPS)
-# Extra CSP connect-src entries for LAN IPs, e.g. "ws://192.168.1.5:3001"
+# Extra CSP connect-src entries for LAN IPs, e.g. "ws://192.168.1.5:8889"
 LAN_WS_SOURCES = " ".join(
     f"ws://{ip}:{WS_PORT} ws://{ip}:{PORT}" for ip in LAN_IPS
 )
@@ -601,7 +601,7 @@ async def main():
     if LAN_MODE:
         for ip in LAN_IPS:
             print(f"📶 WiFi/LAN: http://{ip}:{PORT}/?layout=nfs (phone on same WiFi)")
-        print("⚠️  LAN mode is plain HTTP on your private network only — never expose ports 3000/3001 to the internet.")
+        print("⚠️  LAN mode is plain HTTP on your private network only — never expose ports 8888/8889 to the internet.")
     print()
 
     # Step 4: Start WebSocket server

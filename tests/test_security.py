@@ -88,10 +88,10 @@ class TestPersistentRateLimiter:
 
 class TestAllowedOrigins:
     def test_localhost_allowed(self):
-        assert "http://localhost:3000" in ALLOWED_ORIGINS
+        assert "http://localhost:8888" in ALLOWED_ORIGINS
 
     def test_127_allowed(self):
-        assert "http://127.0.0.1:3000" in ALLOWED_ORIGINS
+        assert "http://127.0.0.1:8888" in ALLOWED_ORIGINS
 
 
 class TestConfig:
@@ -147,13 +147,13 @@ class TestLanOrigins:
 
     def test_default_origins_are_localhost_only(self):
         origins = build_allowed_origins()
-        assert "http://localhost:3000" in origins
-        assert "http://192.168.1.5:3000" not in origins
+        assert "http://localhost:8888" in origins
+        assert "http://192.168.1.5:8888" not in origins
 
     def test_lan_ip_added_when_listed(self):
         origins = build_allowed_origins(["192.168.1.5"])
-        assert "http://192.168.1.5:3000" in origins
-        assert "http://192.168.1.6:3000" not in origins
+        assert "http://192.168.1.5:8888" in origins
+        assert "http://192.168.1.6:8888" not in origins
 
     def test_local_ipv4_excludes_loopback(self):
         for ip in local_ipv4_addresses():

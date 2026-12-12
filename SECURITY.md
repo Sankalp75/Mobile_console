@@ -40,7 +40,7 @@ Only the latest version of Mobile Console is actively supported with security up
 
 ## Best Practices for Users
 
-1. **Do not expose the server port** (3000/3001) to the internet
+1. **Do not expose the server port** (8888/8889) to the internet
 2. **Keep your connect code private** — it grants access to gamepad input
 3. **Only connect phones you own** — the connect code is a local authentication mechanism
 4. **Use USB when possible** — ADB tunneling is more secure than WiFi connections

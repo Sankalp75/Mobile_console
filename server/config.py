@@ -6,8 +6,8 @@ All constants and settings live here. One place to change everything.
 import os
 
 # ─── SERVER ──────────────────────────────────────────────────────────
-PORT = 3000  # HTTP server — serves the controller UI
-WS_PORT = PORT + 1  # WebSocket server — real-time input (port 3001)
+PORT = 8888  # HTTP server — serves the controller UI
+WS_PORT = PORT + 1  # WebSocket server — real-time input (port 8889)
 # LAN (WiFi) mode: MOBILECONSOLE_LAN=1 binds the machine's primary LAN IP
 # (chosen in main.py) so a phone on the same WiFi can connect directly.
 # Default stays localhost-only (USB). LAN mode is plain HTTP — trusted

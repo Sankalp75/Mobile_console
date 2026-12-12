@@ -67,7 +67,7 @@ python3 main.py
 
 ### 7. Open on Phone
 1. Open **Chrome** on your phone
-2. Go to: `http://localhost:3000`
+2. Go to: `http://localhost:8888`
 3. Tap **"Tap to Start"** → Controller appears! 🎮
 
 ### 8. Verify
@@ -139,7 +139,9 @@ One script starts the server in **keyboard mode** (phone buttons act as
 real keys — arrows, Space). Run it
 with **no arguments** to just connect the phone and use it as a general
 scroll/navigation pad for any app; pass a game exe to also launch it
-under Wine (NFS layout: ▲ accelerate, ▼ brake, ◀ ▶ steer). The saved
+under Wine (NFS layout: ▲ accelerate, ▼ brake, ◀ ▶ steer — or tick
+"Tilt steering (GYRO)" on the start screen next to the themes to steer
+by tilting the phone; the ◀ ▶ buttons are then removed from the pad). The saved
 full-controller layout is left untouched.
 
 ```bash
@@ -153,11 +155,11 @@ full-controller layout is left untouched.
    **No cable?** If no Android device is detected over USB, the script
    automatically falls back to WiFi: it starts the server with
    `MOBILECONSOLE_LAN=1` (binds all interfaces, allowlists the laptop's
-   LAN IPs) and prints a `http://<laptop-IP>:3000/?layout=general` URL — keep
+   LAN IPs) and prints a `http://<laptop-IP>:8888/?layout=general` URL — keep
    the phone on the same WiFi network. Bluetooth is not used: browsers
    can't reach this app over Bluetooth (it would need a native app or a
    PAN network setup, which is less reliable than WiFi). Only run LAN
-   mode on a trusted private network — never expose ports 3000/3001 to
+   mode on a trusted private network — never expose ports 8888/8889 to
    the internet. You can also run LAN mode manually:
    `MOBILECONSOLE_LAN=1 python main.py` in `server/`.
 2. The script prints a 6-digit connect code. On the phone open Chrome at
@@ -201,4 +203,4 @@ Prereqs: `wine` (game mode only), `adb` (USB), `pip install -r requirements.txt`
 | Buttons don't register | Check game supports Xbox controllers |
 | Phone screen turns off | Make sure Wake Lock is working (check browser console) |
 | High latency | Use USB, not WiFi. Close other apps on phone |
-| WiFi URL "unreachable" on same network | 1) Wrong IP — use the default-route/WiFi-interface IP printed by the script, not a VPN/bridge IP (script also lists alternatives). 2) Firewall — open ports: `sudo firewall-cmd --add-port=3000/tcp --add-port=3001/tcp` (script does this at runtime when firewalld is on) or `sudo ufw allow 3000/tcp` + `3001/tcp`. 3) AP/client isolation on the router/guest WiFi blocks phone↔laptop traffic (very common on college/office WiFi) — disable isolation, join the non-guest SSID, or use USB/phone hotspot. 4) VPN on laptop or phone reroutes LAN traffic — turn it off. 5) Script/server exited — the printed URL only works while the script is running |
+| WiFi URL "unreachable" on same network | 1) Wrong IP — use the default-route/WiFi-interface IP printed by the script, not a VPN/bridge IP (script also lists alternatives). 2) Firewall — open ports: `sudo firewall-cmd --add-port=8888/tcp --add-port=8889/tcp` (the script prints this command when firewalld is on; it does not open ports itself) or `sudo ufw allow 8888/tcp` + `8889/tcp`. 3) AP/client isolation on the router/guest WiFi blocks phone↔laptop traffic (very common on college/office WiFi) — disable isolation, join the non-guest SSID, or use USB/phone hotspot. 4) VPN on laptop or phone reroutes LAN traffic — turn it off. 5) Script/server exited — the printed URL only works while the script is running |

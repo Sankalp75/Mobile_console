@@ -50,7 +50,7 @@ const WS = (() => {
                     console.log(`[WS] Fetched WS port: ${wsPort}`);
                 } catch (e) {
                     console.warn('[WS] Failed to fetch config, using fallback');
-                    wsPort = parseInt(location.port || '3000') + 1;
+                    wsPort = parseInt(location.port || '8888') + 1;
                 }
             }
         }

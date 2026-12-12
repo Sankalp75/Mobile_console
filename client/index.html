@@ -42,6 +42,15 @@
                 <button class="theme-btn" data-theme="stealth">Stealth</button>
             </div>
 
+            <div class="gyro-toggle-row">
+                <label>
+                    <input type="checkbox" id="gyro-toggle-start">
+                    Tilt steering (GYRO) — replaces ◀ ▶ buttons
+                </label>
+            </div>
+
+            <button id="edit-btn" class="edit-button" type="button">Edit</button>
+
             <button id="start-btn" class="start-button">Tap to Start</button>
         </div>
     </div>
@@ -55,6 +64,18 @@
     <div id="controller" class="controller hidden">
     </div>
 
+    <!-- ─── LAYOUT EDITOR TOOLBAR / FAB ──────────────────────────── -->
+    <div id="edit-toolbar" class="edit-toolbar hidden">
+        <span class="edit-toolbar-text">Drag to move · tap a control to edit it</span>
+        <div class="edit-toolbar-actions">
+            <button id="edit-add-button" type="button">+ Button</button>
+            <button id="edit-add-stick" type="button">+ Stick</button>
+            <button id="edit-settings" type="button">Settings</button>
+            <button id="edit-done" type="button">Done</button>
+        </div>
+    </div>
+    <button id="home-fab" class="home-fab hidden" type="button" aria-label="Back to themes screen">E</button>
+
     <!-- ─── SETTINGS PANEL ───────────────────────────────────────── -->
     <div id="settings-panel" class="settings-panel hidden">
         <div class="settings-header">
@@ -65,7 +86,7 @@
         <div class="settings-content">
             <div class="settings-section">
                 <h4>Actions</h4>
-                <p class="settings-desc">Long-press any button to remap</p>
+                <p class="settings-desc">Use Edit on the start screen to move, remap, resize or delete controls (E button, top-right, returns there)</p>
             </div>
             
             <div class="settings-section">

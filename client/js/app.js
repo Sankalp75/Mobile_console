@@ -6,6 +6,9 @@
 const App = (() => {
     const MSG_BUTTON = 0x01;
 
+    // Set by the start-screen Edit button; consumed by startController().
+    let startInEditMode = false;
+
     // Action to button ID mapping
     const ACTION_TO_ID = {
         A: 0, B: 1, X: 2, Y: 3,
@@ -96,12 +99,30 @@ const App = (() => {
             });
         });
 
-        // Start button
-        startBtn.addEventListener('click', async () => {
+        // Start / Edit buttons — Edit enters the controller in layout-edit mode
+        const enterController = async (edit) => {
+            startInEditMode = edit;
             await startController();
             overlay.classList.add('hidden');
             controller.classList.remove('hidden');
+            document.getElementById('home-fab')?.classList.remove('hidden');
+        };
+
+        startBtn.addEventListener('click', () => enterController(false));
+        document.getElementById('edit-btn')?.addEventListener('click', () => enterController(true));
+
+        // Layout editor toolbar / fab
+        document.getElementById('edit-add-button')?.addEventListener('click', () => {
+            Layout.addButton({ type: 'button', action: 'A', x: 45, y: 40, w: 56, h: 56, label: 'A', style: 'circle' });
         });
+        document.getElementById('edit-add-stick')?.addEventListener('click', () => {
+            Layout.addButton({ type: 'joystick', action: 'L_STICK', x: 40, y: 35, w: 110, h: 110 });
+        });
+        document.getElementById('edit-settings')?.addEventListener('click', () => {
+            document.getElementById('settings-panel')?.classList.remove('hidden');
+        });
+        document.getElementById('edit-done')?.addEventListener('click', () => setEditMode(false));
+        document.getElementById('home-fab')?.addEventListener('click', showStartScreen);
 
         console.log('[App] Setup complete');
     }
@@ -140,21 +161,96 @@ const App = (() => {
         // ?layout=nfs|general — session-only presets (saved layout kept)
         const layoutParam = new URLSearchParams(location.search).get('layout');
         if (layoutParam === 'nfs') {
-            Layout.previewLayout(Layout.createNfsLayout());
+            Layout.loadPresetLayout('nfs', Layout.createNfsLayout);
         } else if (layoutParam === 'general') {
-            Layout.previewLayout(Layout.createGeneralLayout());
+            Layout.loadPresetLayout('general', Layout.createGeneralLayout);
+        }
+
+        // Home-screen tilt toggle ON: steering comes from tilting the phone,
+        // so the ◀ ▶ buttons are removed from the pad for this session.
+        // Clone first so a later save in this session doesn't persist the
+        // finger-friendly arrows away from the stored preset.
+        const gyroStart = document.getElementById('gyro-toggle-start');
+        if (gyroStart && gyroStart.checked && (layoutParam === 'nfs' || layoutParam === 'general')) {
+            const current = Layout.getLayout();
+            Layout.previewLayout({
+                ...current,
+                buttons: current.buttons.filter(
+                    (b) => b.action !== 'DPAD_LEFT' && b.action !== 'DPAD_RIGHT'
+                ),
+            });
         }
 
         // Initialize sensors
         await Sensors.init();
 
+        // Home-screen tilt toggle ON: activate gyro once the socket is up
+        // (activateGyro captures the current orientation as zero).
+        if (gyroStart && gyroStart.checked) {
+            for (let i = 0; i < 20 && !WS.isConnected(); i++) {
+                await new Promise((r) => setTimeout(r, 100));
+            }
+            setGyro(true);
+        }
+
         // Setup settings panel
         setupSettingsPanel();
+
+        // Layout editor: tap a control in edit mode to open its editor.
+        // Entered immediately when coming from the start-screen Edit button.
+        Layout.onEditSelection((btn) => showButtonEditor(btn));
+        if (startInEditMode) {
+            startInEditMode = false;
+            setEditMode(true);
+        }
 
         console.log('[App] 🎮 Controller ready!');
     }
 
+    // Layout edit mode: toolbar while editing. Re-entry is via the
+    // start-screen Edit button (E, top-right, returns there).
+    function setEditMode(on) {
+        const toolbar = document.getElementById('edit-toolbar');
+        if (on) {
+            if (gyroOn) setGyro(false); // no steering while rearranging controls
+            Layout.enterEditMode();
+            toolbar?.classList.remove('hidden');
+        } else {
+            Layout.exitEditMode();
+            toolbar?.classList.add('hidden');
+        }
+    }
+
+    // E button (top-right on the controller): back to the themes/start screen.
+    function showStartScreen() {
+        setEditMode(false);
+        document.getElementById('home-fab')?.classList.add('hidden');
+        document.getElementById('controller')?.classList.add('hidden');
+        document.getElementById('start-overlay')?.classList.remove('hidden');
+    }
+
+    // Gyro (tilt steer) state shared by the GYRO button and settings toggle.
+    // On: current phone orientation becomes zero; tilt left/right steers.
+    let gyroOn = false;
+    function setGyro(on) {
+        gyroOn = on;
+        if (on) {
+            Sensors.activateGyro();
+        } else {
+            Sensors.deactivateGyro();
+        }
+        const toggle = document.getElementById('setting-gyro');
+        if (toggle) toggle.checked = on;
+        const startToggle = document.getElementById('gyro-toggle-start');
+        if (startToggle) startToggle.checked = on;
+        Layout.updateSetting('gyroEnabled', on);
+    }
+
     function handleAction(type, action, x, y) {
+        if (action === 'GYRO_TOGGLE') {
+            if (type === 'press') setGyro(!gyroOn);
+            return;
+        }
         if (!WS.isConnected()) return;
 
         if (type === 'press') {
@@ -367,6 +463,151 @@ const App = (() => {
         });
     }
 
+    /**
+     * Editor dialog for one tapped control: remap action, rename/resize
+     * buttons, resize sticks, or delete. All values go through
+     * Layout.updateButton/removeButton (sanitized + saved there).
+     */
+    function showButtonEditor(btn) {
+        const isJoystick = btn.type === 'joystick';
+
+        const modal = document.createElement('div');
+        modal.className = 'input-dialog-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+
+        const overlay = document.createElement('div');
+        overlay.className = 'input-dialog-overlay';
+
+        const dialog = document.createElement('div');
+        dialog.className = 'input-dialog';
+
+        const titleEl = document.createElement('h2');
+        titleEl.textContent = isJoystick ? 'Edit Stick' : 'Edit Button';
+        dialog.appendChild(titleEl);
+
+        function makeField(labelText, control) {
+            const field = document.createElement('div');
+            field.className = 'edit-field';
+            const label = document.createElement('label');
+            label.textContent = labelText;
+            field.appendChild(label);
+            field.appendChild(control);
+            dialog.appendChild(field);
+            return control;
+        }
+
+        let labelInput = null;
+        if (!isJoystick) {
+            labelInput = document.createElement('input');
+            labelInput.type = 'text';
+            labelInput.maxLength = 10;
+            labelInput.value = btn.label || '';
+            labelInput.placeholder = 'Label';
+            makeField('Label', labelInput);
+        }
+
+        const actionSelect = document.createElement('select');
+        if (isJoystick) {
+            [['L_STICK', 'Left Stick'], ['R_STICK', 'Right Stick']].forEach(([value, text]) => {
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = text;
+                opt.selected = btn.action === value;
+                actionSelect.appendChild(opt);
+            });
+        } else {
+            Object.entries(Layout.getActionsByCategory()).forEach(([category, actions]) => {
+                const group = document.createElement('optgroup');
+                group.label = category;
+                actions.forEach((a) => {
+                    const opt = document.createElement('option');
+                    opt.value = a.id;
+                    opt.textContent = a.name;
+                    opt.selected = btn.action === a.id;
+                    group.appendChild(opt);
+                });
+                actionSelect.appendChild(group);
+            });
+        }
+        makeField('Action', actionSelect);
+
+        const widthRange = document.createElement('input');
+        widthRange.type = 'range';
+        widthRange.min = '28';
+        widthRange.max = '150';
+        widthRange.step = '2';
+        widthRange.value = String(Math.round(btn.w) || 56);
+        makeField('Width', widthRange);
+
+        let heightRange = null;
+        if (!isJoystick) {
+            heightRange = document.createElement('input');
+            heightRange.type = 'range';
+            heightRange.min = '28';
+            heightRange.max = '150';
+            heightRange.step = '2';
+            heightRange.value = String(Math.round(btn.h) || 56);
+            makeField('Height', heightRange);
+        }
+
+        const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'input-dialog-buttons';
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'input-dialog-btn delete-btn';
+        deleteBtn.textContent = 'Delete';
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'input-dialog-btn cancel-btn';
+        cancelBtn.textContent = 'Cancel';
+
+        const saveBtn = document.createElement('button');
+        saveBtn.className = 'input-dialog-btn ok-btn';
+        saveBtn.textContent = 'Save';
+
+        function close() {
+            modal.remove();
+        }
+
+        deleteBtn.addEventListener('click', async () => {
+            const ok = await showConfirmDialog(`Delete "${btn.label || btn.action || 'this control'}"?`);
+            if (ok) {
+                Layout.removeButton(btn.id);
+                close();
+            }
+        });
+        cancelBtn.addEventListener('click', close);
+        overlay.addEventListener('click', close);
+        saveBtn.addEventListener('click', () => {
+            const props = { action: actionSelect.value, w: parseInt(widthRange.value, 10) };
+            if (isJoystick) {
+                props.h = props.w;
+            } else {
+                props.h = parseInt(heightRange.value, 10);
+                const lbl = labelInput.value.trim().slice(0, 10);
+                if (lbl) props.label = lbl;
+            }
+            Layout.updateButton(btn.id, props);
+            close();
+        });
+
+        dialog.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') close();
+        });
+
+        buttonContainer.appendChild(deleteBtn);
+        buttonContainer.appendChild(cancelBtn);
+        buttonContainer.appendChild(saveBtn);
+        dialog.appendChild(buttonContainer);
+
+        modal.appendChild(overlay);
+        modal.appendChild(dialog);
+        document.body.appendChild(modal);
+
+        (labelInput || actionSelect).focus();
+    }
+
     function setupSettingsPanel() {
         const panel = document.getElementById('settings-panel');
         const closeBtn = document.getElementById('settings-close');
@@ -381,7 +622,7 @@ const App = (() => {
         const gyroToggle = document.getElementById('setting-gyro');
         if (gyroToggle) {
             gyroToggle.addEventListener('change', (e) => {
-                Layout.updateSetting('gyroEnabled', e.target.checked);
+                setGyro(e.target.checked);
             });
         }
 
@@ -390,6 +631,7 @@ const App = (() => {
         if (gyroSens) {
             gyroSens.addEventListener('change', (e) => {
                 Layout.updateSetting('gyroSensitivity', parseFloat(e.target.value));
+                Sensors.setGyroSensitivity(parseFloat(e.target.value));
             });
         }
 

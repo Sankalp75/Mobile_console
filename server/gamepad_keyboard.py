@@ -37,11 +37,28 @@ KEY_MAP = {
     "BACK": ecodes.KEY_ESC,           # Menu back / pause
     "A": ecodes.KEY_SPACE,           # Handbrake / space
     "B": ecodes.KEY_TAB,
+    "LB": ecodes.KEY_Q,
+    "RB": ecodes.KEY_E,
     "X": ecodes.KEY_PAGEDOWN,
     "Y": ecodes.KEY_PAGEUP,
     "L_THUMB": ecodes.KEY_HOME,
     "R_THUMB": ecodes.KEY_END,
 }
+
+# Stick/gyro X axis -> steering keys. Axis is 0-255 (128 = center);
+# outside the deadzone the matching arrow is held, inside neither.
+# This is how phone tilt (gyro) and touch sticks steer in keyboard mode.
+STEER_LEFT_MAX = 85    # x <= 85  -> steer left
+STEER_RIGHT_MIN = 170  # x >= 170 -> steer right
+
+
+def steer_key_for_axis(x: int):
+    """Map a stick/gyro X axis value to a steering key, or None (deadzone)."""
+    if x <= STEER_LEFT_MAX:
+        return ecodes.KEY_LEFT
+    if x >= STEER_RIGHT_MIN:
+        return ecodes.KEY_RIGHT
+    return None
 
 
 class VirtualKeyboard:
@@ -57,6 +74,7 @@ class VirtualKeyboard:
                 "  1. Add a udev rule granting your user/group access (see docs/setup.md)\n"
                 "  2. Run this server with sudo"
             )
+        self._steer_key = None
         print("⌨️  Virtual keyboard created! (Linux/uinput)")
         print(f"   → Device: {self.device.device.path}")
 
@@ -90,19 +108,42 @@ class VirtualKeyboard:
         if LOG_INPUTS:
             print(f"   ■ {button_name} released")
 
+    def _apply_steer(self, x: int):
+        """Hold/release ◀ ▶ from a stick/gyro X axis (deadzone in between).
+
+        shortcut: shares the arrow keys with the ◀ ▶ buttons — holding a
+        button while tilt returns to center will release the key. Fine for
+        tilt-steer use (one input at a time); upgrade to per-source key
+        tracking if both are ever used simultaneously.
+        """
+        desired = steer_key_for_axis(x)
+        if desired == self._steer_key:
+            return
+        if self._steer_key is not None:
+            self.device.write(ecodes.EV_KEY, self._steer_key, 0)
+        if desired is not None:
+            self.device.write(ecodes.EV_KEY, desired, 1)
+        self.device.syn()
+        self._steer_key = desired
+
     def set_left_stick(self, x: int, y: int):
-        """No-op — keyboard backend is digital-only."""
-        pass
+        """X axis steers (◀ ▶ keys); Y ignored — pedals are buttons."""
+        self._apply_steer(x)
 
     def set_right_stick(self, x: int, y: int):
-        """No-op — keyboard backend is digital-only."""
-        pass
+        """X axis steers (◀ ▶ keys); Y ignored — pedals are buttons.
+
+        Phone gyro tilt arrives here (server routes gyro to right stick),
+        so tilting the phone steers in keyboard mode.
+        """
+        self._apply_steer(x)
 
     def reset(self):
         """Release all keys."""
         for key in KEY_MAP.values():
             self.device.write(ecodes.EV_KEY, key, 0)
         self.device.syn()
+        self._steer_key = None
 
     def close(self):
         """Clean up — destroy the virtual keyboard."""

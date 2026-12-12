@@ -84,7 +84,7 @@ cd server && python main.py
 1. **Settings → About Phone** → Tap **Build Number** 7 times (enables Developer Options)
 2. **Settings → Developer Options** → Enable **USB Debugging**
 3. Plug in phone via USB → tap **Allow**
-4. Open **Chrome** → go to `http://localhost:3000`
+4. Open **Chrome** → go to `http://localhost:8888`
 5. Enter the 6-digit code shown in the server terminal
 6. **Tap to Start** — controller appears 🎮
 

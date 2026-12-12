@@ -7,7 +7,7 @@
 #
 # Connection: USB first (lowest latency, via ADB tunnel). If no Android
 # device is detected, falls back to WiFi: the server binds its LAN IP
-# (MOBILECONSOLE_LAN=1) and the phone opens http://<laptop-IP>:3000/?layout=nfs
+# (MOBILECONSOLE_LAN=1) and the phone opens http://<laptop-IP>:8888/?layout=nfs
 # on the same WiFi network. Bluetooth is NOT used — browsers can't reach
 # this app over Bluetooth without a native app / PAN setup (see docs).
 #
@@ -27,8 +27,8 @@
 # the server running until the game exits (game mode) or you press Ctrl+C.
 # Launch games yourself whenever, from any terminal.
 #
-# Phone: USB cable attached + USB debugging on → http://localhost:3000/?layout=general
-#   or, with no cable, same WiFi as the laptop → http://<laptop-IP>:3000/?layout=general
+# Phone: USB cable attached + USB debugging on → http://localhost:8888/?layout=general
+#   or, with no cable, same WiFi as the laptop → http://<laptop-IP>:8888/?layout=general
 #   (game mode uses ?layout=nfs, the 4-button driving pad)
 # Enter the 6-digit code printed below. Buttons (keyboard backend):
 #   ▲▼ scroll/accelerate · ◀▶ steer/navigate · Space
@@ -81,7 +81,7 @@ fi
 # --- Phone connection: USB first (lowest latency), WiFi fallback ---
 LAYOUT="general"
 [[ "${GAME_MODE}" == "1" ]] && LAYOUT="nfs"
-PHONE_URL="http://localhost:3000/?layout=${LAYOUT}"
+PHONE_URL="http://localhost:8888/?layout=${LAYOUT}"
 LAN_MODE=0
 LAN_IP=""
 ALT_URLS=""
@@ -99,11 +99,11 @@ else
     for cand in $(hostname -I 2>/dev/null); do
         [[ "$cand" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
         [[ "$cand" == "$LAN_IP" ]] && continue
-        ALT_URLS="${ALT_URLS} http://${cand}:3000/?layout=${LAYOUT}"
+        ALT_URLS="${ALT_URLS} http://${cand}:8888/?layout=${LAYOUT}"
     done
     if [[ -n "$LAN_IP" ]]; then
         LAN_MODE=1
-        PHONE_URL="http://${LAN_IP}:3000/?layout=${LAYOUT}"
+        PHONE_URL="http://${LAN_IP}:8888/?layout=${LAYOUT}"
         say "⚠️  No Android device over USB — falling back to WiFi (LAN mode)."
         say "   Keep the phone on the same WiFi network as this laptop."
         say "   (For USB instead: plug in, enable USB debugging, tap 'Allow', re-run.)"
@@ -113,15 +113,15 @@ else
     fi
 fi
 
-# --- Firewall: in LAN mode the phone must reach ports 3000/3001 ---
+# --- Firewall: in LAN mode the phone must reach ports 8888/8889 ---
 # Print the command only — this script never opens firewall ports itself.
 if [[ "${LAN_MODE}" == "1" ]] && command -v firewall-cmd >/dev/null \
    && [[ "$(firewall-cmd --state 2>/dev/null)" == "running" ]] \
-   && ! firewall-cmd --query-port=3000/tcp >/dev/null 2>&1; then
-    echo "🧱 firewalld is on and port 3000 is closed — the phone will NOT reach this server until you run:" >&2
-    echo "     sudo firewall-cmd --add-port=3000/tcp --add-port=3001/tcp" >&2
+   && ! firewall-cmd --query-port=8888/tcp >/dev/null 2>&1; then
+    echo "🧱 firewalld is on and port 8888 is closed — the phone will NOT reach this server until you run:" >&2
+    echo "     sudo firewall-cmd --add-port=8888/tcp --add-port=8889/tcp" >&2
     echo "   (permanent: add --permanent, then: sudo firewall-cmd --reload)" >&2
-    echo "   (ufw: sudo ufw allow 3000/tcp; sudo ufw allow 3001/tcp)" >&2
+    echo "   (ufw: sudo ufw allow 8888/tcp; sudo ufw allow 8889/tcp)" >&2
 fi
 
 SERVER_LOG="$(mktemp /tmp/mobileconsole-server.XXXXXX.log)"
@@ -159,10 +159,10 @@ done
 
 # Self-check: can this laptop reach its own server via the LAN IP?
 if [[ "${LAN_MODE}" == "1" ]]; then
-    if python3 -c "import urllib.request,sys; urllib.request.urlopen('http://${LAN_IP}:3000/api/config', timeout=3)" 2>/dev/null; then
-        say "✅ Self-check: server reachable at http://${LAN_IP}:3000"
+    if python3 -c "import urllib.request,sys; urllib.request.urlopen('http://${LAN_IP}:8888/api/config', timeout=3)" 2>/dev/null; then
+        say "✅ Self-check: server reachable at http://${LAN_IP}:8888"
     else
-        echo "⚠️  Self-check FAILED: http://${LAN_IP}:3000 not reachable even locally." >&2
+        echo "⚠️  Self-check FAILED: http://${LAN_IP}:8888 not reachable even locally." >&2
         echo "   Server log tail:" >&2; tail -5 "${SERVER_LOG}" >&2
     fi
 fi

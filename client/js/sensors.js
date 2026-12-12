@@ -205,19 +205,6 @@ const Sensors = (() => {
         console.log('[Sensors] Gyro deactivated');
     }
 
-    /**
-     * Deactivate gyroscope aiming.
-     * Call when the gyro toggle button is released.
-     */
-    function deactivateGyro() {
-        gyroActive = false;
-
-        // Send centered position
-        WS.sendStick(MSG_GYRO, 1, 128, 128);
-
-        console.log('[Sensors] Gyro deactivated');
-    }
-
     // ─── ACCELEROMETER (SHAKE DETECTION) ────────────────────────
 
     function handleMotion(event) {

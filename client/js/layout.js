@@ -22,6 +22,8 @@ const Layout = (() => {
         DPAD_DOWN: { id: 'DPAD_DOWN', name: 'D-Pad Down', category: 'DPad' },
         DPAD_LEFT: { id: 'DPAD_LEFT', name: 'D-Pad Left', category: 'DPad' },
         DPAD_RIGHT: { id: 'DPAD_RIGHT', name: 'D-Pad Right', category: 'DPad' },
+        // Sensors — handled in app.js (not a server button id)
+        GYRO_TOGGLE: { id: 'GYRO_TOGGLE', name: 'Gyro Toggle (tilt steer)', category: 'Sensor' },
     };
 
     const DEFAULT_LAYOUT = {
@@ -39,17 +41,23 @@ const Layout = (() => {
     };
 
     let currentLayout = null;
+    // Active localStorage key: 'mc_layout' for the saved default layout,
+    // 'mc_layout_<preset>' for session presets (nfs/general) so edits to a
+    // preset persist across sessions instead of resetting to hardcoded.
+    let storageKey = 'mc_layout';
     let editMode = false;
     let onLayoutChange = null;
     let onAction = null;
+    let onEditSelect = null;
 
     function init() {
         loadLayout();
     }
 
     function loadLayout() {
+        storageKey = 'mc_layout';
         try {
-            const saved = localStorage.getItem('mc_layout');
+            const saved = localStorage.getItem(storageKey);
             if (saved) {
                 const parsed = JSON.parse(saved);
                 currentLayout = { ...DEFAULT_LAYOUT, ...parsed, buttons: parsed.buttons || [] };
@@ -65,17 +73,20 @@ const Layout = (() => {
     function createDefaultLayout() {
         return {
             version: 2,
+            // Sticks first (bottom), face cluster last (drawn on top, fully
+            // on-screen): previously the right stick overlapped A/B/X/Y and
+            // B/RB were clipped off the right edge, so face taps hit the stick.
             buttons: [
-                { id: 'btn-a', type: 'button', action: 'A', x: 88, y: 55, w: 55, h: 55, label: 'A', style: 'circle', bg: '#22c55e' },
-                { id: 'btn-b', type: 'button', action: 'B', x: 95, y: 45, w: 55, h: 55, label: 'B', style: 'circle', bg: '#ef4444' },
-                { id: 'btn-x', type: 'button', action: 'X', x: 81, y: 62, w: 55, h: 55, label: 'X', style: 'circle', bg: '#3b82f6' },
-                { id: 'btn-y', type: 'button', action: 'Y', x: 88, y: 52, w: 55, h: 55, label: 'Y', style: 'circle', bg: '#eab308' },
-                { id: 'stick-l', type: 'joystick', action: 'L_STICK', x: 12, y: 50, w: 110, h: 110, deadZone: 0.08 },
-                { id: 'stick-r', type: 'joystick', action: 'R_STICK', x: 75, y: 50, w: 110, h: 110, deadZone: 0.08 },
-                { id: 'btn-lb', type: 'button', action: 'LB', x: 3, y: 22, w: 45, h: 28, label: 'LB', style: 'rect' },
-                { id: 'btn-rb', type: 'button', action: 'RB', x: 97, y: 22, w: 45, h: 28, label: 'RB', style: 'rect' },
-                { id: 'btn-back', type: 'button', action: 'BACK', x: 45, y: 20, w: 35, h: 25, label: '◁', style: 'rect' },
-                { id: 'btn-start', type: 'button', action: 'START', x: 55, y: 20, w: 35, h: 25, label: '▷', style: 'rect' },
+                { id: 'stick-l', type: 'joystick', action: 'L_STICK', x: 10, y: 52, w: 110, h: 110, deadZone: 0.08 },
+                { id: 'stick-r', type: 'joystick', action: 'R_STICK', x: 60, y: 55, w: 100, h: 100, deadZone: 0.08 },
+                { id: 'btn-y', type: 'button', action: 'Y', x: 81, y: 26, w: 52, h: 52, label: 'Y', style: 'circle', bg: '#eab308' },
+                { id: 'btn-x', type: 'button', action: 'X', x: 73, y: 38, w: 52, h: 52, label: 'X', style: 'circle', bg: '#3b82f6' },
+                { id: 'btn-b', type: 'button', action: 'B', x: 89, y: 38, w: 52, h: 52, label: 'B', style: 'circle', bg: '#ef4444' },
+                { id: 'btn-a', type: 'button', action: 'A', x: 81, y: 50, w: 52, h: 52, label: 'A', style: 'circle', bg: '#22c55e' },
+                { id: 'btn-lb', type: 'button', action: 'LB', x: 3, y: 18, w: 45, h: 28, label: 'LB', style: 'rect' },
+                { id: 'btn-rb', type: 'button', action: 'RB', x: 90, y: 18, w: 45, h: 28, label: 'RB', style: 'rect' },
+                { id: 'btn-back', type: 'button', action: 'BACK', x: 45, y: 18, w: 35, h: 25, label: '◁', style: 'rect' },
+                { id: 'btn-start', type: 'button', action: 'START', x: 52, y: 18, w: 35, h: 25, label: '▷', style: 'rect' },
             ],
             styles: {
                 buttonBg: 'rgba(255,255,255,0.1)',
@@ -99,7 +110,8 @@ const Layout = (() => {
     }
 
     // Minimal driving layout for keyboard-style games (e.g. NFS under Wine):
-    // big on-screen steer/pedal buttons only — no sticks, no gyro.
+    // big on-screen steer/pedal buttons, no sticks; GYRO button enables
+    // tilt steering (tap = set reference, tap again = off).
     // Buttons map to arrow keys via the server's keyboard backend.
     // Open with ?layout=nfs to use it without overwriting the saved layout.
     function createNfsLayout() {
@@ -110,8 +122,13 @@ const Layout = (() => {
                 { id: 'nfs-right', type: 'button', action: 'DPAD_RIGHT', x: 20, y: 60, w: 88, h: 88, label: '▶', style: 'circle', bg: '#3b82f6' },
                 { id: 'nfs-brake', type: 'button', action: 'DPAD_DOWN', x: 66, y: 66, w: 78, h: 78, label: '▼', style: 'circle', bg: '#ef4444' },
                 { id: 'nfs-accel', type: 'button', action: 'DPAD_UP', x: 82, y: 46, w: 98, h: 98, label: '▲', style: 'circle', bg: '#22c55e' },
+                { id: 'nfs-gyro', type: 'button', action: 'GYRO_TOGGLE', x: 36, y: 10, w: 58, h: 36, label: 'GYRO', style: 'rect' },
                 { id: 'nfs-back', type: 'button', action: 'BACK', x: 44, y: 10, w: 52, h: 36, label: 'ESC', style: 'rect' },
                 { id: 'nfs-start', type: 'button', action: 'START', x: 52, y: 10, w: 56, h: 36, label: 'OK', style: 'rect' },
+                { id: 'nfs-y', type: 'button', action: 'Y', x: 68, y: 4, w: 40, h: 40, label: 'Y', style: 'circle', bg: '#eab308' },
+                { id: 'nfs-x', type: 'button', action: 'X', x: 61, y: 12, w: 40, h: 40, label: 'X', style: 'circle', bg: '#3b82f6' },
+                { id: 'nfs-b', type: 'button', action: 'B', x: 75, y: 12, w: 40, h: 40, label: 'B', style: 'circle', bg: '#ef4444' },
+                { id: 'nfs-a', type: 'button', action: 'A', x: 68, y: 21, w: 40, h: 40, label: 'A', style: 'circle', bg: '#22c55e' },
             ],
             styles: {
                 buttonBg: 'rgba(255,255,255,0.1)',
@@ -146,18 +163,52 @@ const Layout = (() => {
             { id: 'gen-down', type: 'button', action: 'DPAD_DOWN', x: 66, y: 66, w: 78, h: 78, label: '▼', style: 'circle', bg: '#ef4444' },
             { id: 'gen-up', type: 'button', action: 'DPAD_UP', x: 82, y: 46, w: 98, h: 98, label: '▲', style: 'circle', bg: '#22c55e' },
             { id: 'gen-space', type: 'button', action: 'A', x: 40, y: 78, w: 84, h: 44, label: 'Space', style: 'rect' },
+            { id: 'gen-y', type: 'button', action: 'Y', x: 84, y: 5, w: 44, h: 44, label: 'Y', style: 'circle', bg: '#eab308' },
+            { id: 'gen-x', type: 'button', action: 'X', x: 76, y: 14, w: 44, h: 44, label: 'X', style: 'circle', bg: '#3b82f6' },
+            { id: 'gen-b', type: 'button', action: 'B', x: 92, y: 14, w: 44, h: 44, label: 'B', style: 'circle', bg: '#ef4444' },
+            { id: 'gen-a', type: 'button', action: 'A', x: 84, y: 23, w: 44, h: 44, label: 'A', style: 'circle', bg: '#22c55e' },
         ];
         return layout;
     }
 
     // Show a layout for this session only — does not overwrite the saved one.
-    function previewLayout(layout) {
+    // Pass a storage key to make later edits save under that key instead.
+    function previewLayout(layout, key) {
+        if (key) storageKey = key;
         currentLayout = layout;
         applyLayout();
     }
 
+    // Load a preset's saved (edited) layout if one exists, else the fresh
+    // preset. Edits saved via saveLayout() go to mc_layout_<name>, so the
+    // user's version is restored next session instead of resetting.
+    function loadPresetLayout(name, createFn) {
+        storageKey = 'mc_layout_' + name;
+        const base = createFn();
+        try {
+            const saved = localStorage.getItem(storageKey);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                if (parsed && Array.isArray(parsed.buttons)) {
+                    currentLayout = {
+                        ...base,
+                        ...parsed,
+                        buttons: parsed.buttons,
+                        styles: { ...base.styles, ...(parsed.styles || {}) },
+                        settings: { ...base.settings, ...(parsed.settings || {}) },
+                    };
+                    applyLayout();
+                    return currentLayout;
+                }
+            }
+        } catch (e) {}
+        currentLayout = base;
+        applyLayout();
+        return currentLayout;
+    }
+
     function saveLayout() {
-        try { localStorage.setItem('mc_layout', JSON.stringify(currentLayout)); } catch (e) {}
+        try { localStorage.setItem(storageKey, JSON.stringify(currentLayout)); } catch (e) {}
         if (onLayoutChange) onLayoutChange(currentLayout);
     }
 
@@ -190,6 +241,65 @@ const Layout = (() => {
         });
     }
 
+    // Edit-mode dragging: move = drag (saved on release), tap = select for
+    // the editor dialog. Positions are left/top percentages of the
+    // controller container, matching how elements are rendered.
+    function attachEditDrag(el, btn) {
+        let touchId = null;
+        let startClientX = 0, startClientY = 0;
+        let startX = 0, startY = 0;
+        let moved = false;
+
+        function findTouch(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === touchId) return t;
+            }
+            return null;
+        }
+
+        el.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const t = e.changedTouches[0];
+            touchId = t.identifier;
+            startClientX = t.clientX;
+            startClientY = t.clientY;
+            startX = btn.x;
+            startY = btn.y;
+            moved = false;
+            el.classList.add('editing');
+        }, { passive: false });
+
+        el.addEventListener('touchmove', (e) => {
+            const t = findTouch(e);
+            if (!t) return;
+            e.preventDefault();
+            const rect = document.getElementById('controller').getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            btn.x = Math.max(0, Math.min(100, startX + (t.clientX - startClientX) / rect.width * 100));
+            btn.y = Math.max(0, Math.min(100, startY + (t.clientY - startClientY) / rect.height * 100));
+            if (Math.abs(btn.x - startX) > 0.5 || Math.abs(btn.y - startY) > 0.5) moved = true;
+            el.style.left = btn.x + '%';
+            el.style.top = btn.y + '%';
+        }, { passive: false });
+
+        function finishEditTouch(e, cancelled) {
+            const t = findTouch(e);
+            if (!t) return;
+            e.preventDefault();
+            el.classList.remove('editing');
+            touchId = null;
+            if (moved) {
+                saveLayout();
+            } else if (!cancelled && onEditSelect) {
+                const current = currentLayout.buttons.find(b => b.id === btn.id);
+                if (current) onEditSelect({ ...current });
+            }
+        }
+
+        el.addEventListener('touchend', (e) => finishEditTouch(e, false), { passive: false });
+        el.addEventListener('touchcancel', (e) => finishEditTouch(e, true), { passive: false });
+    }
+
     function createButtonElement(btn) {
         if (btn.type === 'joystick') {
             return createJoystickElement(btn);
@@ -216,6 +326,11 @@ const Layout = (() => {
         el.style.color = currentLayout.styles.buttonText || '#fff';
         el.style.fontSize = Math.min(btn.w, btn.h) * 0.4 + 'px';
         el.style.fontWeight = 'bold';
+
+        if (editMode) {
+            attachEditDrag(el, btn);
+            return el;
+        }
 
         el.addEventListener('touchstart', (e) => {
             e.preventDefault();
@@ -255,7 +370,11 @@ const Layout = (() => {
         canvas.width = btn.w * 2;
         canvas.height = btn.h * 2;
 
-        setupJoystick(canvas, btn);
+        if (editMode) {
+            attachEditDrag(canvas, btn);
+        } else {
+            setupJoystick(canvas, btn);
+        }
         return canvas;
     }
 
@@ -517,14 +636,24 @@ const Layout = (() => {
         try { localStorage.setItem('mc_profiles', JSON.stringify(profiles)); } catch (e) {}
     }
 
+    function onEditSelection(callback) {
+        onEditSelect = callback;
+    }
+
+    // Rebuilds elements in the new mode so play handlers and edit handlers
+    // never coexist on the same element.
     function enterEditMode() {
+        if (!currentLayout) return;
         editMode = true;
         document.body.classList.add('edit-mode');
+        applyLayout();
     }
 
     function exitEditMode() {
+        if (!currentLayout) return;
         editMode = false;
         document.body.classList.remove('edit-mode');
+        applyLayout();
     }
 
     function isEditMode() {
@@ -533,10 +662,10 @@ const Layout = (() => {
 
     return {
         init, loadLayout, saveLayout, getLayout, setLayout, resetLayout,
-        createNfsLayout, createGeneralLayout, previewLayout,
+        createNfsLayout, createGeneralLayout, previewLayout, loadPresetLayout,
         addButton, removeButton, updateButton, updateStyle, updateSetting,
         getActions, getActionsByCategory, getSettings, getStyles,
-        onSetAction, onLayoutChangeCallback,
+        onSetAction, onLayoutChangeCallback, onEditSelection,
         exportProfile, importProfile, saveProfile, loadProfile, getProfileList, deleteProfile,
         enterEditMode, exitEditMode, isEditMode
     };
